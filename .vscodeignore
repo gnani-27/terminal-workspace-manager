@@ -1,0 +1,14 @@
+.vscode/**
+.antigravity/**
+.vscode-test/**
+src/**
+tsconfig.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+package-lock.json
+IconKitchen-Output (1).zip
+.gitignore
+**/*.map
+**/*.ts
+!dist/**/*.js
+dist/test/**

@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ConfigParser } from "../parser";
+import * as path from "path";
+import { ConfigParser, TerminalConfigError } from "../parser";
+import {
+  deduplicateTerminalConfigs,
+  getPreferredConfigDirs,
+  isAntigravityHost,
+} from "../utils";
 
 test("parser accepts a valid terminals.json structure", () => {
   const parser = new ConfigParser();
@@ -20,4 +26,43 @@ test("parser accepts a valid terminals.json structure", () => {
 
   assert.equal(config.terminals.length, 1);
   assert.equal(config.terminals[0].name, "Backend");
+});
+
+test("parser rejects invalid JSON and unsupported schema versions", () => {
+  const parser = new ConfigParser();
+  assert.throws(() => parser.parse("{not json"), TerminalConfigError);
+  assert.throws(
+    () => parser.parse(JSON.stringify({ version: 2, terminals: [] })),
+    TerminalConfigError,
+  );
+});
+
+test("deduplicateTerminalConfigs removes duplicate name+cwd entries", () => {
+  const { unique, duplicates } = deduplicateTerminalConfigs([
+    { name: "Backend", resolvedCwd: "/repo/backend" },
+    { name: "Backend", resolvedCwd: path.normalize("/repo/./backend") },
+    { name: "Backend", resolvedCwd: "/repo/admin" },
+    { name: "Frontend", resolvedCwd: "/repo/frontend" },
+  ]);
+
+  assert.equal(unique.length, 3);
+  assert.equal(duplicates.length, 1);
+  assert.equal(duplicates[0].name, "Backend");
+});
+
+test("Antigravity host detection prefers .antigravity config dir", () => {
+  assert.equal(
+    isAntigravityHost({
+      env: { appName: "Antigravity", uriScheme: "antigravity" } as never,
+    }),
+    true,
+  );
+  assert.equal(
+    isAntigravityHost({
+      env: { appName: "Visual Studio Code", uriScheme: "vscode" } as never,
+    }),
+    false,
+  );
+  assert.deepEqual(getPreferredConfigDirs(true), [".antigravity", ".vscode"]);
+  assert.deepEqual(getPreferredConfigDirs(false), [".vscode", ".antigravity"]);
 });

@@ -192,6 +192,13 @@ export interface IRestoreOptions {
    * @default true
    */
   readonly showProgress?: boolean;
+
+  /**
+   * If `true` and a restore is already in progress, schedule one
+   * follow-up restore once the active restore finishes.
+   * @default false
+   */
+  readonly rerunIfInFlight?: boolean;
 }
 
 // ─────────────────────────────────────────────
@@ -209,14 +216,17 @@ export const ExtensionConstants = {
   /** Configuration filename. */
   CONFIG_FILENAME: "terminals.json",
 
-  /** Relative directory inside the workspace. */
+  /** Relative directory inside the workspace for VS Code configs. */
   CONFIG_DIR: ".vscode",
+
+  /** Relative directory inside the workspace for Antigravity configs. */
+  ANTIGRAVITY_CONFIG_DIR: ".antigravity",
 
   /** Output-channel display name. */
   OUTPUT_CHANNEL_NAME: "Terminal Workspace Manager",
 
   /** Glob pattern for the file-system watcher. */
-  CONFIG_GLOB: "**/.vscode/terminals.json",
+  CONFIG_GLOB: "**/{.vscode,.antigravity}/terminals.json",
 
   /** Current schema version. */
   SCHEMA_VERSION: 1,

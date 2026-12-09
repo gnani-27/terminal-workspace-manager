@@ -4,7 +4,7 @@
     {
       "name": "Backend",
       "workspaceFolder": "backend",
-      "cwd": "./backend",
+      "cwd": "",
       "shell": "zsh",
       "icon": "server",
       "color": "terminal.ansiGreen",
@@ -21,7 +21,7 @@
     {
       "name": "User",
       "workspaceFolder": "user",
-      "cwd": "./user",
+      "cwd": "",
       "icon": "person",
       "color": "terminal.ansiBlue",
       "command": "npm run dev",

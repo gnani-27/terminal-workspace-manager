@@ -3,10 +3,9 @@
  *
  * Implements the "Save Layout" command.
  *
- * The current implementation inspects existing managed terminals and generates a
- * JSON document that can be saved to `.vscode/terminals.json` after a user
- * confirms the overwrite. The generated file is intentionally conservative and
- * only includes the fields the extension can infer from the live terminals.
+ * Inspects managed terminals and generates a JSON document saved to
+ * `.vscode/terminals.json` or `.antigravity/terminals.json` after user
+ * confirmation when overwriting an existing file.
  */
 
 import * as fs from "fs/promises";
@@ -14,6 +13,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { ExtensionConstants, ITerminalsFile } from "./models";
 import { Logger } from "./logger";
+import { parser } from "./parser";
 import { restoreService } from "./restore";
 
 /**
@@ -23,7 +23,7 @@ export class SaveService {
   private readonly logger = Logger.getInstance();
 
   /**
-   * Exports the current terminal layout into `.vscode/terminals.json`.
+   * Exports the current terminal layout into `terminals.json`.
    */
   public async saveLayout(): Promise<void> {
     const terminals = restoreService.getTerminalManager().getManagedTerminals();
@@ -34,11 +34,11 @@ export class SaveService {
       return;
     }
 
-    const targetPath = this.getConfigPath();
-    const exists = await this.exists(targetPath);
-    if (exists) {
+    const existing = await parser.findConfigPath();
+    const targetPath = existing?.path ?? parser.getConfigPath();
+    if (existing) {
       const overwrite = await vscode.window.showWarningMessage(
-        "A terminals.json file already exists. Overwrite it?",
+        `A ${path.basename(path.dirname(targetPath))}/terminals.json file already exists. Overwrite it?`,
         { modal: true },
         "Yes",
         "No",
@@ -58,6 +58,7 @@ export class SaveService {
         icon: managed.config.icon,
         color: managed.config.color,
         command: managed.config.command,
+        commandFile: managed.config.commandFile,
         show: managed.config.show,
         restore: managed.config.restore,
         group: managed.config.group,
@@ -72,29 +73,11 @@ export class SaveService {
 
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await fs.writeFile(targetPath, JSON.stringify(content, null, 2));
+    const displayRelative = `${path.basename(path.dirname(targetPath))}/${ExtensionConstants.CONFIG_FILENAME}`;
     vscode.window.showInformationMessage(
-      "Terminal layout saved to .vscode/terminals.json",
+      `Terminal layout saved to ${displayRelative}`,
     );
     this.logger.info("Layout saved", { path: targetPath });
-  }
-
-  private getConfigPath(): string {
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    const basePath = workspaceFolder?.uri.fsPath ?? process.cwd();
-    return path.join(
-      basePath,
-      ExtensionConstants.CONFIG_DIR,
-      ExtensionConstants.CONFIG_FILENAME,
-    );
-  }
-
-  private async exists(filePath: string): Promise<boolean> {
-    try {
-      await fs.access(filePath);
-      return true;
-    } catch {
-      return false;
-    }
   }
 }
 
