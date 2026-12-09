@@ -15,6 +15,7 @@ import { IResolvedTerminalConfig, IRestoreOptions } from "./models";
 import { Logger } from "./logger";
 import { parser } from "./parser";
 import { TerminalManager } from "./terminal";
+import { deduplicateTerminalConfigs } from "./utils";
 
 /**
  * Orchestrates the restore flow for the configured terminals.
@@ -22,11 +23,46 @@ import { TerminalManager } from "./terminal";
 export class RestoreService {
   private readonly logger = Logger.getInstance();
   private readonly terminalManager = new TerminalManager();
+  private inFlightRestore: Promise<void> | undefined;
+  private pendingRerunOptions: IRestoreOptions | undefined;
 
   /**
-   * Restores the workspace layout from configuration.
+   * Restores the workspace layout from configuration, coalescing concurrent
+   * calls so duplicate terminals are never created.
    */
-  public async restoreLayout(options: IRestoreOptions = {}): Promise<void> {
+  public restoreLayout(options: IRestoreOptions = {}): Promise<void> {
+    if (this.inFlightRestore) {
+      if (options.rerunIfInFlight) {
+        this.pendingRerunOptions = options;
+      } else {
+        this.logger.info(
+          "Restore already in progress; coalescing concurrent restore call.",
+        );
+      }
+      return this.inFlightRestore;
+    }
+
+    this.inFlightRestore = this.executeRestoreQueue(options).finally(() => {
+      this.inFlightRestore = undefined;
+    });
+
+    return this.inFlightRestore;
+  }
+
+  private async executeRestoreQueue(
+    initialOptions: IRestoreOptions,
+  ): Promise<void> {
+    let nextOptions: IRestoreOptions | undefined = initialOptions;
+
+    while (nextOptions) {
+      const currentOptions = nextOptions;
+      this.pendingRerunOptions = undefined;
+      await this.executeSingleRestore(currentOptions);
+      nextOptions = this.pendingRerunOptions;
+    }
+  }
+
+  private async executeSingleRestore(options: IRestoreOptions): Promise<void> {
     const disposeExisting = options.disposeExisting ?? true;
     const showProgress = options.showProgress ?? true;
 
@@ -40,7 +76,15 @@ export class RestoreService {
       return;
     }
 
-    const sorted = this.sortTerminals(configs);
+    const { unique, duplicates } = deduplicateTerminalConfigs(configs);
+    for (const duplicate of duplicates) {
+      this.logger.warn("Skipping duplicate terminal entry in configuration", {
+        name: duplicate.name,
+        cwd: duplicate.resolvedCwd,
+      });
+    }
+
+    const sorted = this.sortTerminals(unique);
     const groups = this.groupBySplitGroup(sorted);
 
     if (showProgress) {
@@ -92,7 +136,6 @@ export class RestoreService {
     configs: readonly IResolvedTerminalConfig[],
   ): IResolvedTerminalConfig[][] {
     const groups: IResolvedTerminalConfig[][] = [];
-    const seen = new Set<string>();
 
     for (const config of configs) {
       if (!config.group) {
@@ -107,9 +150,7 @@ export class RestoreService {
       if (existingGroup) {
         existingGroup.push(config);
       } else {
-        const newGroup = [config];
-        groups.push(newGroup);
-        seen.add(key);
+        groups.push([config]);
       }
     }
 
@@ -117,21 +158,23 @@ export class RestoreService {
   }
 
   /**
-   * Creates terminals in the correct order, one group at a time.
+   * Creates terminals in the correct order, splitting grouped terminals beside
+   * the first terminal in their group.
    */
   private async createInOrder(
     groups: readonly IResolvedTerminalConfig[][],
   ): Promise<void> {
     for (const group of groups) {
-      if (group.length === 1) {
-        await this.terminalManager.createTerminal(group[0]);
-        continue;
-      }
-
-      const [first, ...rest] = group;
-      await this.terminalManager.createTerminal(first);
-      for (const config of rest) {
-        await this.terminalManager.createTerminal(config);
+      let parentTerminal: vscode.Terminal | undefined;
+      for (const config of group) {
+        const splitLocation = parentTerminal ? { parentTerminal } : undefined;
+        const created = await this.terminalManager.createTerminal(
+          config,
+          splitLocation,
+        );
+        if (!parentTerminal && created) {
+          parentTerminal = created;
+        }
       }
     }
   }

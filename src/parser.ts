@@ -16,10 +16,10 @@ import {
   IResolvedTerminalConfig,
   ITerminalConfig,
   ITerminalsFile,
-  isTerminalConfig,
   isTerminalsFile,
   ShellMap,
 } from "./models";
+import { getPreferredConfigDirs, isAntigravityHost } from "./utils";
 
 type VSCodeModule = typeof import("vscode");
 
@@ -46,23 +46,21 @@ export class TerminalConfigError extends Error {
  */
 export class ConfigParser {
   /**
-   * Reads the workspace configuration from the default location.
+   * Reads the workspace configuration from `.vscode/terminals.json` or
+   * `.antigravity/terminals.json`.
    *
-   * @param workspaceFolder Optional workspace folder. When omitted, the first
-   * workspace folder is used if available, otherwise the current working directory.
+   * @param workspaceFolder Optional workspace folder. When omitted, open
+   * workspace folders are searched in order, falling back to `process.cwd()`.
    */
   public async loadConfiguration(
     workspaceFolder?: vscode.WorkspaceFolder,
   ): Promise<ITerminalsFile | undefined> {
-    const configPath = this.getConfigPath(workspaceFolder);
-
-    try {
-      await fs.access(configPath);
-    } catch {
+    const match = await this.findConfigPath(workspaceFolder);
+    if (!match) {
       return undefined;
     }
 
-    const raw = await fs.readFile(configPath, "utf8");
+    const raw = await fs.readFile(match.path, "utf8");
     return this.parse(raw);
   }
 
@@ -73,14 +71,17 @@ export class ConfigParser {
   public async resolveConfiguration(
     workspaceFolder?: vscode.WorkspaceFolder,
   ): Promise<IResolvedTerminalConfig[]> {
-    const config = await this.loadConfiguration(workspaceFolder);
-    if (!config) {
+    const match = await this.findConfigPath(workspaceFolder);
+    if (!match) {
       return [];
     }
 
+    const raw = await fs.readFile(match.path, "utf8");
+    const config = this.parse(raw);
+
     const vscodeApi = getVscodeApi();
     const folders = vscodeApi.workspace.workspaceFolders ?? [];
-    const baseFolder = workspaceFolder ?? folders[0];
+    const baseFolder = workspaceFolder ?? match.folder ?? folders[0];
 
     return config.terminals
       .filter((terminal) => terminal.restore !== false)
@@ -150,7 +151,61 @@ export class ConfigParser {
   }
 
   /**
-   * Returns the absolute path to the configuration file.
+   * Finds the first existing configuration file across `.vscode` and
+   * `.antigravity` directories.
+   */
+  public async findConfigPath(
+    workspaceFolder?: vscode.WorkspaceFolder,
+  ): Promise<{ path: string; folder?: vscode.WorkspaceFolder } | undefined> {
+    const vscodeApi = getVscodeApi();
+    const dirs = getPreferredConfigDirs(isAntigravityHost(vscodeApi));
+
+    if (workspaceFolder) {
+      for (const dir of dirs) {
+        const candidate = path.join(
+          workspaceFolder.uri.fsPath,
+          dir,
+          ExtensionConstants.CONFIG_FILENAME,
+        );
+        if (await this.fileExists(candidate)) {
+          return { path: candidate, folder: workspaceFolder };
+        }
+      }
+      return undefined;
+    }
+
+    const folders = vscodeApi.workspace.workspaceFolders ?? [];
+    for (const folder of folders) {
+      for (const dir of dirs) {
+        const candidate = path.join(
+          folder.uri.fsPath,
+          dir,
+          ExtensionConstants.CONFIG_FILENAME,
+        );
+        if (await this.fileExists(candidate)) {
+          return { path: candidate, folder };
+        }
+      }
+    }
+
+    if (folders.length === 0) {
+      for (const dir of dirs) {
+        const candidate = path.join(
+          process.cwd(),
+          dir,
+          ExtensionConstants.CONFIG_FILENAME,
+        );
+        if (await this.fileExists(candidate)) {
+          return { path: candidate };
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Returns the preferred configuration file path for saving or creation.
    */
   public getConfigPath(workspaceFolder?: vscode.WorkspaceFolder): string {
     const vscodeApi = getVscodeApi();
@@ -158,11 +213,21 @@ export class ConfigParser {
       workspaceFolder?.uri.fsPath ??
       vscodeApi.workspace.workspaceFolders?.[0]?.uri.fsPath ??
       process.cwd();
+    const [preferredDir] = getPreferredConfigDirs(isAntigravityHost(vscodeApi));
     return path.join(
       baseFolder,
-      ExtensionConstants.CONFIG_DIR,
+      preferredDir,
       ExtensionConstants.CONFIG_FILENAME,
     );
+  }
+
+  private async fileExists(filePath: string): Promise<boolean> {
+    try {
+      await fs.access(filePath);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
