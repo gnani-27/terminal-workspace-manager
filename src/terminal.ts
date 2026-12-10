@@ -118,32 +118,38 @@ export class TerminalManager implements vscode.Disposable {
         terminal.show(true);
       }
 
-      if (config.delay && config.delay > 0) {
-        await this.wait(config.delay);
-      }
-
-      if (config.clear) {
-        this.sendText(terminal, "clear");
-      }
-
-      if (config.command) {
-        this.sendText(terminal, config.command);
-      }
-
-      if (config.commandFile) {
-        const resolvedFilePath = path.isAbsolute(config.commandFile)
-          ? config.commandFile
-          : path.resolve(config.resolvedCwd, config.commandFile);
-        const resolvedFile = vscode.Uri.file(resolvedFilePath);
-        try {
-          const data = await vscode.workspace.fs.readFile(resolvedFile);
-          this.sendText(terminal, Buffer.from(data).toString("utf8"));
-        } catch (error) {
-          this.logger.warn("Unable to read startup file", {
-            error,
-            commandFile: resolvedFilePath,
-          });
+      if (config.autoRun !== false) {
+        if (config.delay && config.delay > 0) {
+          await this.wait(config.delay);
         }
+
+        if (config.clear) {
+          this.sendText(terminal, "clear");
+        }
+
+        if (config.command) {
+          this.sendText(terminal, config.command);
+        }
+
+        if (config.commandFile) {
+          const resolvedFilePath = path.isAbsolute(config.commandFile)
+            ? config.commandFile
+            : path.resolve(config.resolvedCwd, config.commandFile);
+          const resolvedFile = vscode.Uri.file(resolvedFilePath);
+          try {
+            const data = await vscode.workspace.fs.readFile(resolvedFile);
+            this.sendText(terminal, Buffer.from(data).toString("utf8"));
+          } catch (error) {
+            this.logger.warn("Unable to read startup file", {
+              error,
+              commandFile: resolvedFilePath,
+            });
+          }
+        }
+      } else {
+        this.logger.info("Skipping startup command execution; autoRun is false", {
+          name: config.name,
+        });
       }
 
       if (config.closeOnExit) {

@@ -71,9 +71,20 @@ export class ConfigParser {
   public async resolveConfiguration(
     workspaceFolder?: vscode.WorkspaceFolder,
   ): Promise<IResolvedTerminalConfig[]> {
+    const resolved = await this.resolveLayoutConfiguration(workspaceFolder);
+    return resolved.terminals;
+  }
+
+  /**
+   * Resolves the full workspace configuration including root `autoRun`
+   * metadata and resolved terminal entries.
+   */
+  public async resolveLayoutConfiguration(
+    workspaceFolder?: vscode.WorkspaceFolder,
+  ): Promise<{ autoRun: boolean; terminals: IResolvedTerminalConfig[] }> {
     const match = await this.findConfigPath(workspaceFolder);
     if (!match) {
-      return [];
+      return { autoRun: true, terminals: [] };
     }
 
     const raw = await fs.readFile(match.path, "utf8");
@@ -83,11 +94,14 @@ export class ConfigParser {
     const folders = vscodeApi.workspace.workspaceFolders ?? [];
     const baseFolder = workspaceFolder ?? match.folder ?? folders[0];
 
-    return config.terminals
-      .filter((terminal) => terminal.restore !== false)
-      .map((terminal) =>
-        this.resolveTerminalConfig(terminal, baseFolder, folders),
-      );
+    return {
+      autoRun: config.autoRun !== false,
+      terminals: config.terminals
+        .filter((terminal) => terminal.restore !== false)
+        .map((terminal) =>
+          this.resolveTerminalConfig(terminal, baseFolder, folders),
+        ),
+    };
   }
 
   /**

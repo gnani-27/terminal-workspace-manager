@@ -116,6 +116,43 @@ function createVscodeHarness(workspacePath: string) {
   };
 }
 
+async function withVscodeMock<T>(
+  workspacePath: string,
+  run: (harness: ReturnType<typeof createVscodeHarness>) => Promise<T>,
+): Promise<T> {
+  const harness = createVscodeHarness(workspacePath);
+  const moduleLoader = Module as unknown as {
+    _load: (request: string, parent: unknown, isMain: boolean) => unknown;
+  };
+  const originalLoad = moduleLoader._load;
+
+  moduleLoader._load = function (
+    request: string,
+    parent: unknown,
+    isMain: boolean,
+  ) {
+    if (request === "vscode") {
+      return harness.vscodeMock;
+    }
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    for (const moduleName of [
+      "../restore",
+      "../terminal",
+      "../logger",
+      "../parser",
+    ]) {
+      delete require.cache[require.resolve(moduleName)];
+    }
+
+    return await run(harness);
+  } finally {
+    moduleLoader._load = originalLoad;
+  }
+}
+
 test("RestoreService prevents duplicate terminals across concurrent restores and pre-existing sessions", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "twm-test-"));
   const antigravityDir = path.join(tempRoot, ".antigravity");
@@ -152,75 +189,119 @@ test("RestoreService prevents duplicate terminals across concurrent restores and
     }),
   );
 
-  const harness = createVscodeHarness(tempRoot);
-  const originalLoad = (
-    Module as unknown as {
-      _load: (request: string, parent: unknown, isMain: boolean) => unknown;
-    }
-  )._load;
+  try {
+    await withVscodeMock(tempRoot, async (harness) => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { RestoreService } = require("../restore") as typeof import("../restore");
+      const service = new RestoreService();
 
-  (
-    Module as unknown as {
-      _load: (request: string, parent: unknown, isMain: boolean) => unknown;
-    }
-  )._load = function (request: string, parent: unknown, isMain: boolean) {
-    if (request === "vscode") {
-      return harness.vscodeMock;
-    }
-    return originalLoad.call(this, request, parent, isMain);
-  };
+      // Concurrent restore calls should coalesce into a single execution.
+      await Promise.all([
+        service.restoreLayout({ disposeExisting: true, showProgress: false }),
+        service.restoreLayout({ disposeExisting: true, showProgress: false }),
+      ]);
+
+      assert.equal(harness.getCreateCalls(), 2);
+      assert.equal(harness.activeTerminals.length, 2);
+      assert.equal(harness.activeTerminals[0].name, "Backend");
+      assert.equal(
+        harness.activeTerminals[0].creationOptions.isTransient,
+        true,
+      );
+      assert.deepEqual(harness.activeTerminals[0].sentTexts, [
+        { text: "echo backend", addNewLine: true },
+      ]);
+      assert.equal(harness.activeTerminals[1].name, "Frontend");
+      assert.deepEqual(harness.activeTerminals[1].creationOptions.location, {
+        parentTerminal: harness.activeTerminals[0],
+      });
+
+      // Running restore without disposing should not create duplicate terminals.
+      await service.restoreLayout({
+        disposeExisting: false,
+        showProgress: false,
+      });
+      assert.equal(harness.getCreateCalls(), 2);
+      assert.equal(harness.activeTerminals.length, 2);
+
+      // Simulate an existing session-restored terminal before a fresh RestoreService runs.
+      const freshService = new RestoreService();
+      await freshService.restoreLayout({
+        disposeExisting: true,
+        showProgress: false,
+      });
+      assert.equal(harness.getCreateCalls(), 2);
+      assert.equal(harness.activeTerminals.length, 2);
+      assert.equal(
+        freshService.getTerminalManager().getManagedTerminals().length,
+        2,
+      );
+
+      service.getTerminalManager().dispose();
+      freshService.getTerminalManager().dispose();
+    });
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("RestoreService respects root and per-terminal autoRun settings", async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "twm-autorun-"));
+  const vscodeDir = path.join(tempRoot, ".vscode");
+  await fs.mkdir(vscodeDir, { recursive: true });
+  await fs.writeFile(
+    path.join(vscodeDir, "terminals.json"),
+    JSON.stringify({
+      version: 1,
+      autoRun: false,
+      terminals: [
+        {
+          name: "ManualShell",
+          cwd: ".",
+          command: "echo should-not-run",
+          autoRun: false,
+        },
+        {
+          name: "AutoCmd",
+          cwd: ".",
+          command: "echo runs-on-manual-restore",
+          autoRun: true,
+        },
+      ],
+    }),
+  );
 
   try {
-    // Clear module cache so restore/terminal/logger bind to our vscode mock.
-    for (const moduleName of ["../restore", "../terminal", "../logger", "../parser"]) {
-      delete require.cache[require.resolve(moduleName)];
-    }
+    await withVscodeMock(tempRoot, async (harness) => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { RestoreService } = require("../restore") as typeof import("../restore");
+      const service = new RestoreService();
 
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { RestoreService } = require("../restore") as typeof import("../restore");
-    const service = new RestoreService();
+      // Automatic restore on workspace open should be skipped when root autoRun is false.
+      await service.restoreLayout({
+        disposeExisting: true,
+        showProgress: false,
+        isAutoRestore: true,
+      });
+      assert.equal(harness.getCreateCalls(), 0);
+      assert.equal(harness.activeTerminals.length, 0);
 
-    // Concurrent restore calls should coalesce into a single execution.
-    await Promise.all([
-      service.restoreLayout({ disposeExisting: true, showProgress: false }),
-      service.restoreLayout({ disposeExisting: true, showProgress: false }),
-    ]);
+      // Manual restore still runs, while terminal-level autoRun: false skips sending command.
+      await service.restoreLayout({
+        disposeExisting: true,
+        showProgress: false,
+      });
+      assert.equal(harness.getCreateCalls(), 2);
+      assert.equal(harness.activeTerminals[0].name, "ManualShell");
+      assert.deepEqual(harness.activeTerminals[0].sentTexts, []);
+      assert.equal(harness.activeTerminals[1].name, "AutoCmd");
+      assert.deepEqual(harness.activeTerminals[1].sentTexts, [
+        { text: "echo runs-on-manual-restore", addNewLine: true },
+      ]);
 
-    assert.equal(harness.getCreateCalls(), 2);
-    assert.equal(harness.activeTerminals.length, 2);
-    assert.equal(harness.activeTerminals[0].name, "Backend");
-    assert.equal(harness.activeTerminals[0].creationOptions.isTransient, true);
-    assert.deepEqual(harness.activeTerminals[0].sentTexts, [
-      { text: "echo backend", addNewLine: true },
-    ]);
-    assert.equal(harness.activeTerminals[1].name, "Frontend");
-    assert.deepEqual(harness.activeTerminals[1].creationOptions.location, {
-      parentTerminal: harness.activeTerminals[0],
+      service.getTerminalManager().dispose();
     });
-
-    // Running restore without disposing should not create duplicate terminals.
-    await service.restoreLayout({ disposeExisting: false, showProgress: false });
-    assert.equal(harness.getCreateCalls(), 2);
-    assert.equal(harness.activeTerminals.length, 2);
-
-    // Simulate an existing session-restored terminal before a fresh RestoreService runs.
-    const freshService = new RestoreService();
-    await freshService.restoreLayout({
-      disposeExisting: true,
-      showProgress: false,
-    });
-    assert.equal(harness.getCreateCalls(), 2);
-    assert.equal(harness.activeTerminals.length, 2);
-    assert.equal(freshService.getTerminalManager().getManagedTerminals().length, 2);
-
-    service.getTerminalManager().dispose();
-    freshService.getTerminalManager().dispose();
   } finally {
-    (
-      Module as unknown as {
-        _load: (request: string, parent: unknown, isMain: boolean) => unknown;
-      }
-    )._load = originalLoad;
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
 });

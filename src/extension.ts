@@ -30,12 +30,17 @@ export function activate(context: vscode.ExtensionContext): void {
         disposeExisting: true,
         showProgress: false,
         rerunIfInFlight: true,
+        isAutoRestore: true,
       });
     }),
   );
 
   void restoreService
-    .restoreLayout({ disposeExisting: true, showProgress: false })
+    .restoreLayout({
+      disposeExisting: true,
+      showProgress: false,
+      isAutoRestore: true,
+    })
     .catch((error) => {
       logger.error("Initial restore failed", error);
     });

@@ -30,6 +30,7 @@ Terminal Workspace Manager is a VS Code and **Google Antigravity IDE** extension
 ```json
 {
   "version": 1,
+  "autoRun": true,
   "terminals": [
     {
       "name": "Backend",
@@ -39,6 +40,7 @@ Terminal Workspace Manager is a VS Code and **Google Antigravity IDE** extension
       "icon": "server",
       "color": "terminal.ansiGreen",
       "command": "npm run dev",
+      "autoRun": true,
       "show": false,
       "restore": true,
       "group": "backend",
@@ -51,6 +53,11 @@ Terminal Workspace Manager is a VS Code and **Google Antigravity IDE** extension
   ]
 }
 ```
+
+### `autoRun` Option
+
+- **Root level (`"autoRun": true | false`, default `true`)**: Controls whether terminals are automatically restored when the workspace opens. Set `"autoRun": false` to only restore when you manually run **Terminal Workspace Manager: Restore Layout** or **Reload configuration**.
+- **Terminal level (`"autoRun": true | false`, default `true`)**: Controls whether `command` / `commandFile` runs automatically when that terminal is created. Set `"autoRun": false` to open the terminal shell without executing its startup command.
 
 ## Development (pnpm)
 

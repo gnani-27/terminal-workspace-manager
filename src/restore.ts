@@ -65,12 +65,22 @@ export class RestoreService {
   private async executeSingleRestore(options: IRestoreOptions): Promise<void> {
     const disposeExisting = options.disposeExisting ?? true;
     const showProgress = options.showProgress ?? true;
+    const isAutoRestore = options.isAutoRestore ?? false;
+
+    const { autoRun, terminals: configs } =
+      await parser.resolveLayoutConfiguration();
+
+    if (isAutoRestore && !autoRun) {
+      this.logger.info(
+        "Skipping automatic terminal restore on open because autoRun is false.",
+      );
+      return;
+    }
 
     if (disposeExisting) {
       this.terminalManager.disposeManagedTerminals();
     }
 
-    const configs = await parser.resolveConfiguration();
     if (configs.length === 0) {
       this.logger.warn("No terminals configured for restoration.");
       return;

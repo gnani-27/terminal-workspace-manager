@@ -28,6 +28,48 @@ test("parser accepts a valid terminals.json structure", () => {
   assert.equal(config.terminals[0].name, "Backend");
 });
 
+test("parser accepts autoRun at root and terminal levels and rejects non-booleans", () => {
+  const parser = new ConfigParser();
+  const config = parser.parse(
+    JSON.stringify({
+      version: 1,
+      autoRun: false,
+      terminals: [
+        {
+          name: "Backend",
+          autoRun: false,
+        },
+      ],
+    }),
+  );
+
+  assert.equal(config.autoRun, false);
+  assert.equal(config.terminals[0].autoRun, false);
+
+  assert.throws(
+    () =>
+      parser.parse(
+        JSON.stringify({
+          version: 1,
+          autoRun: "yes",
+          terminals: [],
+        }),
+      ),
+    TerminalConfigError,
+  );
+
+  assert.throws(
+    () =>
+      parser.parse(
+        JSON.stringify({
+          version: 1,
+          terminals: [{ name: "Backend", autoRun: "no" }],
+        }),
+      ),
+    TerminalConfigError,
+  );
+});
+
 test("parser rejects invalid JSON and unsupported schema versions", () => {
   const parser = new ConfigParser();
   assert.throws(() => parser.parse("{not json"), TerminalConfigError);

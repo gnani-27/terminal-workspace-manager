@@ -9,6 +9,10 @@
       "type": "integer",
       "const": 1
     },
+    "autoRun": {
+      "type": "boolean",
+      "description": "Automatically restore and run terminals when the workspace opens (default: true)."
+    },
     "terminals": {
       "type": "array",
       "items": {
@@ -66,6 +70,10 @@
           },
           "closeOnExit": {
             "type": "boolean"
+          },
+          "autoRun": {
+            "type": "boolean",
+            "description": "Automatically run command and commandFile when this terminal opens (default: true)."
           }
         },
         "additionalProperties": false

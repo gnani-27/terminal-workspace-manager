@@ -49,8 +49,13 @@ export class SaveService {
       }
     }
 
+    const existingConfig = existing ? await parser.loadConfiguration() : undefined;
+
     const content: ITerminalsFile = {
       version: ExtensionConstants.SCHEMA_VERSION,
+      ...(existingConfig?.autoRun !== undefined
+        ? { autoRun: existingConfig.autoRun }
+        : {}),
       terminals: terminals.map((managed) => ({
         name: managed.config.name,
         cwd: managed.config.cwd,
@@ -61,6 +66,7 @@ export class SaveService {
         commandFile: managed.config.commandFile,
         show: managed.config.show,
         restore: managed.config.restore,
+        autoRun: managed.config.autoRun,
         group: managed.config.group,
         order: managed.config.order,
         delay: managed.config.delay,

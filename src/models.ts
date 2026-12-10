@@ -124,6 +124,13 @@ export interface ITerminalConfig {
    * @default false
    */
   readonly closeOnExit?: boolean;
+
+  /**
+   * If `false`, this terminal's startup `command` and `commandFile`
+   * are not executed automatically when the terminal opens.
+   * @default true
+   */
+  readonly autoRun?: boolean;
 }
 
 /**
@@ -135,6 +142,13 @@ export interface ITerminalsFile {
    * Allows for forward-compatible config evolution.
    */
   readonly version: number;
+
+  /**
+   * If `false`, terminals are not automatically restored when the
+   * workspace opens (manual Restore / Reload commands still work).
+   * @default true
+   */
+  readonly autoRun?: boolean;
 
   /** Array of terminal definitions. */
   readonly terminals: readonly ITerminalConfig[];
@@ -199,6 +213,13 @@ export interface IRestoreOptions {
    * @default false
    */
   readonly rerunIfInFlight?: boolean;
+
+  /**
+   * Marks an automatic restore triggered by opening the workspace or
+   * watching config files. Skips restore when root `autoRun` is `false`.
+   * @default false
+   */
+  readonly isAutoRestore?: boolean;
 }
 
 // ─────────────────────────────────────────────
@@ -321,6 +342,7 @@ export function isTerminalConfig(value: unknown): value is ITerminalConfig {
     "restore",
     "clear",
     "closeOnExit",
+    "autoRun",
   ];
   for (const key of optionalBooleans) {
     if (key in obj && typeof obj[key] !== "boolean") {
@@ -365,6 +387,10 @@ export function isTerminalsFile(value: unknown): value is ITerminalsFile {
   const obj = value as Record<string, unknown>;
 
   if (typeof obj["version"] !== "number") {
+    return false;
+  }
+
+  if ("autoRun" in obj && typeof obj["autoRun"] !== "boolean") {
     return false;
   }
 

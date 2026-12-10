@@ -68,6 +68,7 @@ export class WorkspaceWatcher implements vscode.Disposable {
         disposeExisting: true,
         showProgress: false,
         rerunIfInFlight: true,
+        isAutoRestore: true,
       });
     } catch (error) {
       this.logger.error(
